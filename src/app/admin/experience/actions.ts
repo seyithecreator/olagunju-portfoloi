@@ -1,42 +1,36 @@
 "use server";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 
-async function adminClient() {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) redirect("/admin/login");
-  const { data: admin, error } = await supabase.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (error) redirect("/admin/experience?error=" + encodeURIComponent("Administrator check failed: " + error.message));
-  if (!admin) redirect("/admin");
-  return supabase;
-}
+import { checked, failTo, optionalText, requireAdmin, succeedTo, text } from "@/lib/admin";
 
-export async function saveExperience(formData: FormData) {
-  const supabase = await adminClient();
-  const id = String(formData.get("id") || "");
-  const isCurrent = formData.get("current") === "on";
+const PAGE = "/admin/experience";
+
+export async function saveExperience(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = text(form, "id");
+  const isCurrent = checked(form, "current");
   const payload = {
-    title: String(formData.get("title") || "").trim(),
-    organization: String(formData.get("organization") || "").trim(),
-    category: String(formData.get("category") || "").trim(),
-    description: String(formData.get("description") || ""),
-    start_date: String(formData.get("start_date") || "") || null,
-    end_date: isCurrent ? null : (String(formData.get("end_date") || "") || null),
+    title: text(form, "title"),
+    organization: text(form, "organization"),
+    category: text(form, "category"),
+    description: text(form, "description"),
+    start_date: optionalText(form, "start_date"),
+    end_date: isCurrent ? null : optionalText(form, "end_date"),
+    // Both columns exist in the live database; keep them in step.
     current: isCurrent,
     is_current: isCurrent,
   };
-  if (!payload.title || !payload.category) redirect("/admin/experience?error=" + encodeURIComponent("Role title and career path are required."));
-  const result = id
+  if (!payload.title || !payload.category) failTo(PAGE, "Role title and career path are required.");
+
+  const { error } = id
     ? await supabase.from("experiences").update(payload).eq("id", id)
     : await supabase.from("experiences").insert(payload);
-  if (result.error) redirect("/admin/experience?error=" + encodeURIComponent(result.error.message));
-  redirect("/admin/experience?saved=1");
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Experience saved.");
 }
 
-export async function deleteExperience(formData: FormData) {
-  const supabase = await adminClient();
-  const { error } = await supabase.from("experiences").delete().eq("id", String(formData.get("id") || ""));
-  if (error) redirect("/admin/experience?error=" + encodeURIComponent(error.message));
-  redirect("/admin/experience?saved=1");
+export async function deleteExperience(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const { error } = await supabase.from("experiences").delete().eq("id", text(form, "id"));
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Experience deleted.");
 }

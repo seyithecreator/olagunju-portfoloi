@@ -1,1 +1,61 @@
-import Link from "next/link";import {redirect} from "next/navigation";import {createClient} from "@/lib/supabase/server";import {saveSettings} from "./actions";export default async function SettingsPage({searchParams}:{searchParams:Promise<{error?:string;saved?:string}>}){const params=await searchParams;const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data:a}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!a)redirect("/admin");const {data:settings}=await s.from("site_settings").select("*").eq("id",1).maybeSingle();return <main className="admin-shell"><aside className="admin-nav"><Link href="/admin" className="pixel">← CMS</Link><Link href="/admin/projects">Projects</Link><Link href="/admin/experience">Experience</Link><Link href="/admin/skills">Skills</Link><Link href="/admin/media">Media</Link></aside><section className="admin-content"><div className="eyebrow">Configuration / Site settings</div><h1 className="pixel" style={{fontSize:42}}>SITE SETTINGS</h1>{params.error&&<p role="alert" className="muted" style={{border:"1px solid #a33",padding:12,marginTop:16}}>Save failed: {params.error}</p>}{params.saved==="1"&&<p role="status" className="muted" style={{border:"1px solid #39875b",padding:12,marginTop:16}}>Settings saved successfully.</p>}<form action={saveSettings} style={{border:"1px solid #333",padding:20,maxWidth:750,marginTop:24}}><div className="field"><label>Display name</label><input name="display_name" defaultValue={settings?.display_name??"Olagunju Oluwaseyi"}/></div><div className="field"><label>Professional headline</label><input name="headline" defaultValue={settings?.headline??"Technology. Security. Production."}/></div><div className="field"><label>Short biography</label><textarea name="bio" defaultValue={settings?.bio??""}/></div><div className="field"><label>Contact email</label><input name="email" type="email" defaultValue={settings?.email??""}/></div><div className="field"><label>GitHub URL</label><input name="github_url" type="url" defaultValue={settings?.github_url??""}/></div><div className="field"><label>LinkedIn URL</label><input name="linkedin_url" type="url" defaultValue={settings?.linkedin_url??""}/></div><button className="button">Save settings</button></form><p className="muted" style={{fontSize:12,lineHeight:1.7}}>These settings are stored in the database. The starter homepage currently includes some initial copy that you can migrate to settings as the next content pass.</p></section></main>}
+import { requireAdmin } from "@/lib/admin";
+import { AdminShell } from "../admin-shell";
+import { saveSettings } from "./actions";
+
+type Search = Promise<{ error?: string; saved?: string }>;
+
+export default async function SettingsPage({ searchParams }: { searchParams: Search }) {
+  const { supabase, user } = await requireAdmin();
+  const sp = await searchParams;
+  const { data: settings } = await supabase.from("site_settings").select("*").eq("id", 1).maybeSingle();
+
+  return (
+    <AdminShell
+      current="/admin/settings"
+      email={user.email}
+      eyebrow="Configuration / Site settings"
+      title="SITE SETTINGS"
+      intro="These values feed the public site: your name, the hero introduction, the footer tagline and the contact links."
+      error={sp.error}
+      saved={sp.saved}
+    >
+      <form action={saveSettings} className="admin-form">
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="st-name">Display name</label>
+            <input id="st-name" name="display_name" defaultValue={settings?.display_name ?? "Olagunju Oluwaseyi"} />
+          </div>
+          <div className="field">
+            <label htmlFor="st-location">Location (shown in the hero)</label>
+            <input id="st-location" name="location" defaultValue={settings?.location ?? "Nigeria"} />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="st-headline">Tagline (shown in the footer)</label>
+          <input id="st-headline" name="headline" defaultValue={settings?.headline ?? ""} />
+        </div>
+        <div className="field">
+          <label htmlFor="st-bio">Hero introduction (leave blank to keep the built-in text)</label>
+          <textarea id="st-bio" name="bio" defaultValue={settings?.bio ?? ""} />
+        </div>
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="st-email">Contact email</label>
+            <input id="st-email" name="email" type="email" defaultValue={settings?.email ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="st-github">GitHub URL</label>
+            <input id="st-github" name="github_url" type="url" defaultValue={settings?.github_url ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="st-linkedin">LinkedIn URL</label>
+            <input id="st-linkedin" name="linkedin_url" type="url" defaultValue={settings?.linkedin_url ?? ""} />
+          </div>
+        </div>
+        <div className="admin-form-actions">
+          <button className="button">Save settings</button>
+        </div>
+      </form>
+    </AdminShell>
+  );
+}

@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import GoogleAnalyticsPageView from "@/components/google-analytics-page-view";
+import { jsonLd, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const siteUrl = "https://olagunju-portfoloi.vercel.app";
+const siteUrl = SITE_URL;
 
 const personSchema = {
   "@context": "https://schema.org",
@@ -11,8 +12,7 @@ const personSchema = {
   "@id": `${siteUrl}/#person`,
   name: "Olagunju Oluwaseyi",
   url: siteUrl,
-  description:
-    "Technology-focused builder working across cybersecurity, IT systems, cloud and web development.",
+  description: "Technology-focused builder working across cybersecurity, IT systems, cloud and web development.",
   knowsAbout: [
     "Cybersecurity",
     "Information technology",
@@ -72,6 +72,13 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#080b09",
+  colorScheme: "dark",
+};
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
@@ -79,7 +86,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify([personSchema, websiteSchema]).replace(/</g, "\\u003c"),
+            __html: jsonLd([personSchema, websiteSchema]),
           }}
         />
         <Script
@@ -94,13 +101,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             `,
           }}
         />
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=G-650YQW3VGN"
-          strategy="afterInteractive"
-        />
+        <Script src="https://www.googletagmanager.com/gtag/js?id=G-650YQW3VGN" strategy="afterInteractive" />
         <GoogleAnalyticsPageView />
-        <a className="skip-link" href="#main-content">Skip to main content</a>
-        <div id="main-content" tabIndex={-1}>{children}</div>
+        <a className="skip-link" href="#main-content">
+          Skip to main content
+        </a>
+        <div id="main-content" tabIndex={-1}>
+          {children}
+        </div>
       </body>
     </html>
   );

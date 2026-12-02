@@ -1,6 +1,35 @@
 "use server";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-async function authorized(){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!data)throw new Error("Administrator access required");return s;}
-export async function saveSection(f:FormData){const s=await authorized();const id=String(f.get("id")||"");const title=String(f.get("title")||"").trim();const slug=String(f.get("slug")||"").trim().toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-|-$/g,"");if(!title||!slug)throw new Error("Section title and URL slug are required");const payload={title,slug,description:String(f.get("description")||""),icon_name:String(f.get("icon_name")||"briefcase-business"),sort_order:Number(f.get("sort_order")||0),visible:f.get("visible")==="on"};const result=id?await s.from("portfolio_sections").update(payload).eq("id",id):await s.from("portfolio_sections").insert(payload);if(result.error)throw new Error(result.error.message);redirect("/admin/sections?message=Section%20saved");}
-export async function deleteSection(f:FormData){const s=await authorized();const id=String(f.get("id")||"");const {error}=await s.from("portfolio_sections").delete().eq("id",id);if(error)throw new Error(error.message);redirect("/admin/sections?message=Section%20deleted");}
+
+import { checked, failTo, integer, requireAdmin, succeedTo, text } from "@/lib/admin";
+import { slugify } from "@/lib/site";
+
+const PAGE = "/admin/sections";
+
+export async function saveSection(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = text(form, "id");
+  const title = text(form, "title");
+  const slug = slugify(text(form, "slug"));
+  if (!title || !slug) failTo(PAGE, "Section title and URL slug are required.");
+
+  const payload = {
+    title,
+    slug,
+    description: text(form, "description"),
+    icon_name: text(form, "icon_name") || "briefcase-business",
+    sort_order: integer(form, "sort_order"),
+    visible: checked(form, "visible"),
+  };
+  const { error } = id
+    ? await supabase.from("portfolio_sections").update(payload).eq("id", id)
+    : await supabase.from("portfolio_sections").insert(payload);
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Section saved.");
+}
+
+export async function deleteSection(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const { error } = await supabase.from("portfolio_sections").delete().eq("id", text(form, "id"));
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Section deleted.");
+}

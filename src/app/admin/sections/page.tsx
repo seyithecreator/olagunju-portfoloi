@@ -1,6 +1,177 @@
 import Link from "next/link";
-import {redirect} from "next/navigation";
-import {createClient} from "@/lib/supabase/server";
-import { AdminMobileMenu } from "../admin-mobile-menu";
-import {saveSection,deleteSection} from "./actions";
-export default async function SectionsPage({searchParams}:{searchParams:Promise<{edit?:string;message?:string}>}){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data:admin}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!admin)redirect("/admin");const sp=await searchParams;const {data:sections}=await s.from("portfolio_sections").select("*").order("sort_order");const current=sp.edit?sections?.find(x=>x.id===sp.edit):null;return <main className="admin-shell"><aside className="admin-nav"><Link href="/admin" className="pixel">← CMS</Link><AdminMobileMenu current="/admin/sections" /><Link href="/admin/projects">Projects</Link><Link href="/admin/experience">Experience</Link><Link href="/admin/skills">Skills</Link><Link href="/admin/settings">Settings</Link><Link href="/admin/media">Media</Link></aside><section className="admin-content"><div className="eyebrow">Content / Sections</div><h1 className="pixel" style={{fontSize:42}}>CAREER PATHS & SECTIONS</h1><p className="muted">Create custom areas such as Robotics, Retail, Education, Cloud or any other path. Use a short URL slug with lowercase letters, numbers and hyphens.</p>{sp.message&&<p className="muted">{sp.message}</p>}<form action={saveSection} style={{border:"1px solid #333",padding:20,maxWidth:800,margin:"24px 0"}}><h2 className="pixel" style={{fontSize:24}}>{current?"Edit section":"Add a section"}</h2><input type="hidden" name="id" value={current?.id??""}/><div className="field"><label>Section name *</label><input name="title" defaultValue={current?.title??""} required placeholder="Robotics"/></div><div className="field"><label>URL slug *</label><input name="slug" defaultValue={current?.slug??""} required placeholder="robotics" pattern="[a-z0-9-]+"/></div><div className="field"><label>Description</label><textarea name="description" defaultValue={current?.description??""} placeholder="What this area covers"/></div><div className="field"><label>Career icon</label><select name="icon_name" defaultValue={current?.icon_name??"briefcase-business"} style={{width:"100%",padding:"12px",background:"#111",color:"inherit",border:"1px solid #444",borderRadius:6}}><optgroup label="General & technology"><option value="briefcase-business">Briefcase — General career</option><option value="cpu">CPU — Hardware / computing</option><option value="code-2">Code — Software development</option><option value="terminal">Terminal — Command line / Linux</option><option value="laptop">Laptop — IT / computing</option><option value="monitor">Monitor — Desktop / systems</option><option value="monitor-cog">Monitor cog — IT support</option><option value="server">Server — Infrastructure</option><option value="database">Database — Data / databases</option><option value="network">Network — Networking</option><option value="cloud">Cloud — Cloud computing</option><option value="cloud-cog">Cloud cog — Cloud engineering</option><option value="file-code">File code — Programming</option><option value="git-branch">Git branch — Dev workflows</option><option value="settings">Settings — Engineering / operations</option></optgroup><optgroup label="Cybersecurity & AI"><option value="shield-check">Shield check — Security</option><option value="shield-alert">Shield alert — Security monitoring</option><option value="lock-keyhole">Lock — Privacy / access control</option><option value="fingerprint">Fingerprint — Identity / authentication</option><option value="key-round">Key — Identity / credentials</option><option value="bug">Bug — Testing / vulnerabilities</option><option value="bot">Bot — Automation / AI</option><option value="brain-circuit">Brain circuit — AI / machine learning</option><option value="flask-conical">Flask — Research / experiments</option><option value="lightbulb">Lightbulb — Innovation</option></optgroup><optgroup label="Business & operations"><option value="store">Store — Retail / business</option><option value="shopping-cart">Shopping cart — E-commerce</option><option value="boxes">Boxes — Inventory / logistics</option><option value="package">Package — Products / fulfilment</option><option value="truck">Truck — Transport / delivery</option><option value="users">Users — People / community</option><option value="calendar-check">Calendar — Administration / planning</option><option value="mail">Mail — Communication</option><option value="headset">Headset — Customer support</option></optgroup><optgroup label="Media & creative"><option value="clapperboard">Clapperboard — Film / production</option><option value="video">Video — Video production</option><option value="camera">Camera — Photography / camera work</option><option value="mic">Microphone — Audio / presenting</option><option value="megaphone">Megaphone — Marketing / promotion</option><option value="palette">Palette — Design / creativity</option><option value="pen-tool">Pen tool — Design / illustration</option><option value="image">Image — Visual media</option></optgroup><optgroup label="Education & other"><option value="graduation-cap">Graduation cap — Education</option><option value="wrench">Wrench — Technical / hands-on work</option><option value="smartphone">Smartphone — Mobile technology</option></optgroup></select><p className="muted" style={{fontSize:12}}>Select an icon from the list. The chosen icon is used wherever this section appears on your portfolio.</p></div><div className="field"><label>Display order (lower appears first)</label><input name="sort_order" type="number" defaultValue={current?.sort_order??0}/></div><label><input name="visible" type="checkbox" defaultChecked={current?.visible??true}/> Visible</label><p style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="button">Save section</button><Link className="button" href="/admin/sections">Clear form</Link></p></form><h2 className="pixel" style={{fontSize:24}}>Sections ({sections?.length??0})</h2><div style={{display:"grid",gap:8,marginTop:14}}>{sections?.map(x=><div key={x.id} className="card"><strong>{x.title}</strong><p className="muted">/{x.slug} · {x.visible?"Visible":"Hidden"} · Order {x.sort_order}</p><p>{x.description}</p><div style={{display:"flex",gap:8}}><Link className="button" href={"/admin/sections?edit="+x.id}>Edit</Link><form action={deleteSection}><input type="hidden" name="id" value={x.id}/><button className="button">Delete</button></form></div></div>)}</div></section></main>}
+import { requireAdmin } from "@/lib/admin";
+import { AdminShell, EntryActions } from "../admin-shell";
+import { deleteSection, saveSection } from "./actions";
+
+type Search = Promise<{ edit?: string; error?: string; saved?: string }>;
+
+const ICON_GROUPS: { label: string; options: [string, string][] }[] = [
+  {
+    label: "General & technology",
+    options: [
+      ["briefcase-business", "Briefcase — General career"],
+      ["cpu", "CPU — Hardware / computing"],
+      ["code-2", "Code — Software development"],
+      ["terminal", "Terminal — Command line / Linux"],
+      ["laptop", "Laptop — IT / computing"],
+      ["monitor", "Monitor — Desktop / systems"],
+      ["monitor-cog", "Monitor cog — IT support"],
+      ["server", "Server — Infrastructure"],
+      ["database", "Database — Data / databases"],
+      ["network", "Network — Networking"],
+      ["cloud", "Cloud — Cloud computing"],
+      ["cloud-cog", "Cloud cog — Cloud engineering"],
+      ["file-code", "File code — Programming"],
+      ["git-branch", "Git branch — Dev workflows"],
+      ["settings", "Settings — Engineering / operations"],
+    ],
+  },
+  {
+    label: "Cybersecurity & AI",
+    options: [
+      ["shield-check", "Shield check — Security"],
+      ["shield-alert", "Shield alert — Security monitoring"],
+      ["lock-keyhole", "Lock — Privacy / access control"],
+      ["fingerprint", "Fingerprint — Identity / authentication"],
+      ["key-round", "Key — Identity / credentials"],
+      ["bug", "Bug — Testing / vulnerabilities"],
+      ["bot", "Bot — Automation / AI"],
+      ["brain-circuit", "Brain circuit — AI / machine learning"],
+      ["flask-conical", "Flask — Research / experiments"],
+      ["lightbulb", "Lightbulb — Innovation"],
+    ],
+  },
+  {
+    label: "Business & operations",
+    options: [
+      ["store", "Store — Retail / business"],
+      ["shopping-cart", "Shopping cart — E-commerce"],
+      ["boxes", "Boxes — Inventory / logistics"],
+      ["package", "Package — Products / fulfilment"],
+      ["truck", "Truck — Transport / delivery"],
+      ["users", "Users — People / community"],
+      ["calendar-check", "Calendar — Administration / planning"],
+      ["mail", "Mail — Communication"],
+      ["headset", "Headset — Customer support"],
+    ],
+  },
+  {
+    label: "Media & creative",
+    options: [
+      ["clapperboard", "Clapperboard — Film / production"],
+      ["video", "Video — Video production"],
+      ["camera", "Camera — Photography / camera work"],
+      ["mic", "Microphone — Audio / presenting"],
+      ["megaphone", "Megaphone — Marketing / promotion"],
+      ["palette", "Palette — Design / creativity"],
+      ["pen-tool", "Pen tool — Design / illustration"],
+      ["image", "Image — Visual media"],
+    ],
+  },
+  {
+    label: "Education & other",
+    options: [
+      ["graduation-cap", "Graduation cap — Education"],
+      ["wrench", "Wrench — Technical / hands-on work"],
+      ["smartphone", "Smartphone — Mobile technology"],
+    ],
+  },
+];
+
+export default async function SectionsPage({ searchParams }: { searchParams: Search }) {
+  const { supabase, user } = await requireAdmin();
+  const sp = await searchParams;
+  const { data: sections } = await supabase.from("portfolio_sections").select("*").order("sort_order");
+  const current = sp.edit ? sections?.find((x) => x.id === sp.edit) : null;
+
+  return (
+    <AdminShell
+      current="/admin/sections"
+      email={user.email}
+      eyebrow="Content / Sections"
+      title="CAREER PATHS & SECTIONS"
+      intro="Create custom areas such as Robotics, Retail, Education, Cloud or any other path. Use a short URL slug with lowercase letters, numbers and hyphens."
+      error={sp.error}
+      saved={sp.saved}
+    >
+      <form action={saveSection} className="admin-form" key={current?.id ?? "new"}>
+        <h2 className="pixel admin-subtitle">{current ? "Edit section" : "Add a section"}</h2>
+        <input type="hidden" name="id" value={current?.id ?? ""} />
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="sec-title">Section name *</label>
+            <input id="sec-title" name="title" defaultValue={current?.title ?? ""} required placeholder="Robotics" />
+          </div>
+          <div className="field">
+            <label htmlFor="sec-slug">URL slug *</label>
+            <input
+              id="sec-slug"
+              name="slug"
+              defaultValue={current?.slug ?? ""}
+              required
+              placeholder="robotics"
+              pattern="[a-z0-9-]+"
+            />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="sec-desc">Description</label>
+          <textarea
+            id="sec-desc"
+            name="description"
+            defaultValue={current?.description ?? ""}
+            placeholder="What this area covers"
+          />
+        </div>
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="sec-icon">Career icon</label>
+            <select id="sec-icon" name="icon_name" defaultValue={current?.icon_name ?? "briefcase-business"}>
+              {ICON_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.options.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="sec-order">Display order (lower appears first)</label>
+            <input id="sec-order" name="sort_order" type="number" defaultValue={current?.sort_order ?? 0} />
+          </div>
+        </div>
+        <label className="admin-check">
+          <input name="visible" type="checkbox" defaultChecked={current?.visible ?? true} /> Visible
+        </label>
+        <div className="admin-form-actions">
+          <button className="button">Save section</button>
+          <Link className="button" href="/admin/sections">
+            Clear form
+          </Link>
+        </div>
+      </form>
+
+      <h2 className="pixel admin-subtitle">Sections ({sections?.length ?? 0})</h2>
+      <div className="admin-list">
+        {sections?.map((x) => (
+          <div key={x.id} className="card admin-entry">
+            <strong>{x.title}</strong>
+            <p className="muted admin-small">
+              /work/{x.slug} · {x.visible ? "Visible" : "Hidden"} · Order {x.sort_order}
+            </p>
+            {x.description && <p className="admin-small">{x.description}</p>}
+            <EntryActions
+              editHref={`/admin/sections?edit=${x.id}`}
+              deleteAction={deleteSection}
+              id={x.id}
+              label={x.title}
+            />
+          </div>
+        ))}
+      </div>
+    </AdminShell>
+  );
+}

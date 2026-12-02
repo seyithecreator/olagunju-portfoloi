@@ -1,36 +1,32 @@
 "use server";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 
-async function adminClient() {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) redirect("/admin/login");
-  const { data: admin, error } = await supabase.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (error) redirect("/admin/skills?error=" + encodeURIComponent("Administrator check failed: " + error.message));
-  if (!admin) redirect("/admin");
-  return supabase;
-}
+import { checked, failTo, integer, requireAdmin, succeedTo, text } from "@/lib/admin";
 
-export async function saveSkill(formData: FormData) {
-  const supabase = await adminClient();
-  const id = String(formData.get("id") || "");
+const PAGE = "/admin/skills";
+
+export async function saveSkill(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = text(form, "id");
   const payload = {
-    name: String(formData.get("name") || "").trim(),
-    category: String(formData.get("category") || "").trim(),
-    level: String(formData.get("level") || "").trim(),
+    name: text(form, "name"),
+    category: text(form, "category"),
+    level: text(form, "level"),
+    description: text(form, "description") || null,
+    sort_order: integer(form, "sort_order"),
+    visible: checked(form, "visible"),
   };
-  if (!payload.name || !payload.category) redirect("/admin/skills?error=" + encodeURIComponent("Skill name and career path are required."));
-  const result = id
+  if (!payload.name || !payload.category) failTo(PAGE, "Skill name and career path are required.");
+
+  const { error } = id
     ? await supabase.from("skills").update(payload).eq("id", id)
     : await supabase.from("skills").insert(payload);
-  if (result.error) redirect("/admin/skills?error=" + encodeURIComponent(result.error.message));
-  redirect("/admin/skills?saved=1");
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Skill saved.");
 }
 
-export async function deleteSkill(formData: FormData) {
-  const supabase = await adminClient();
-  const { error } = await supabase.from("skills").delete().eq("id", String(formData.get("id") || ""));
-  if (error) redirect("/admin/skills?error=" + encodeURIComponent(error.message));
-  redirect("/admin/skills?saved=1");
+export async function deleteSkill(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const { error } = await supabase.from("skills").delete().eq("id", text(form, "id"));
+  if (error) failTo(PAGE, error.message);
+  succeedTo(PAGE, "Skill deleted.");
 }

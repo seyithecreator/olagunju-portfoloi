@@ -1,2 +1,86 @@
-import Link from "next/link";import {redirect} from "next/navigation";import {createClient} from "@/lib/supabase/server";import {saveSkill,deleteSkill} from "./actions";
-export default async function SkillsPage({searchParams}:{searchParams:Promise<{edit?:string;error?:string;saved?:string}>}){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data:a}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!a)redirect("/admin");const sp=await searchParams;const {data:skills}=await s.from("skills").select("*").order("category");const current=sp.edit?skills?.find(x=>x.id===sp.edit):null;const {data:sections}=await s.from("portfolio_sections").select("title,slug").order("sort_order");return <main className="admin-shell"><aside className="admin-nav"><Link href="/admin" className="pixel">← CMS</Link><Link href="/admin/sections">Career paths & sections</Link><Link href="/admin/projects">Projects</Link><Link href="/admin/experience">Experience</Link><Link href="/admin/settings">Settings</Link><Link href="/admin/media">Media</Link></aside><section className="admin-content"><div className="eyebrow">Content / Skills</div><h1 className="pixel" style={{fontSize:42}}>SKILLS LIBRARY</h1>{sp.error&&<p role="alert" style={{border:"1px solid #a33",padding:12,marginTop:16,color:"#ffb3b3"}}>Save failed: {sp.error}</p>}{sp.saved==="1"&&<p role="status" style={{border:"1px solid #39875b",padding:12,marginTop:16,color:"#b9f4c9"}}>Changes saved successfully.</p>}<form action={saveSkill} style={{border:"1px solid #333",padding:20,maxWidth:650,margin:"24px 0"}}><h2 className="pixel" style={{fontSize:24}}>{current?"Edit skill":"Add skill"}</h2><input type="hidden" name="id" value={current?.id??""}/><div className="field"><label>Skill name *</label><input name="name" defaultValue={current?.name??""} required/></div><div className="field"><label>Career path / category *</label><select name="category" defaultValue={current?.category??sections?.[0]?.slug??""} required style={{width:"100%",padding:12,background:"#111",color:"inherit",border:"1px solid #444",borderRadius:6}}>{(sections??[]).map(x=><option key={x.slug} value={x.slug}>{x.title}</option>)}</select></div><div className="field"><label>Level / context</label><input name="level" defaultValue={current?.level??current?.proficiency_label??""}/></div><button className="button">{current?"Save changes":"Add skill"}</button> <Link className="button" href="/admin/skills">Clear form</Link></form><h2 className="pixel" style={{fontSize:24}}>Entries ({skills?.length??0})</h2><div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>{skills?.map(x=><div key={x.id} className="card" style={{minHeight:0,padding:14}}><strong>{x.name}</strong><div className="eyebrow" style={{margin:"8px 0"}}>{x.category} {x.level?"· "+x.level:""}</div><div style={{display:"flex",gap:8}}><Link className="button" href={"/admin/skills?edit="+x.id}>Edit</Link><form action={deleteSkill}><input type="hidden" name="id" value={x.id}/><button className="button">Delete</button></form></div></div>)}</div></section></main>}
+import Link from "next/link";
+import { requireAdmin } from "@/lib/admin";
+import { AdminShell, EntryActions } from "../admin-shell";
+import { deleteSkill, saveSkill } from "./actions";
+
+type Search = Promise<{ edit?: string; error?: string; saved?: string }>;
+
+export default async function SkillsPage({ searchParams }: { searchParams: Search }) {
+  const { supabase, user } = await requireAdmin();
+  const sp = await searchParams;
+  const [{ data: skills }, { data: sections }] = await Promise.all([
+    supabase.from("skills").select("*").order("category").order("sort_order"),
+    supabase.from("portfolio_sections").select("title,slug").order("sort_order"),
+  ]);
+  const current = sp.edit ? skills?.find((x) => x.id === sp.edit) : null;
+
+  return (
+    <AdminShell
+      current="/admin/skills"
+      email={user.email}
+      eyebrow="Content / Skills"
+      title="SKILLS LIBRARY"
+      error={sp.error}
+      saved={sp.saved}
+    >
+      <form action={saveSkill} className="admin-form" key={current?.id ?? "new"}>
+        <h2 className="pixel admin-subtitle">{current ? "Edit skill" : "Add skill"}</h2>
+        <input type="hidden" name="id" value={current?.id ?? ""} />
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="s-name">Skill name *</label>
+            <input id="s-name" name="name" defaultValue={current?.name ?? ""} required />
+          </div>
+          <div className="field">
+            <label htmlFor="s-cat">Career path / category *</label>
+            <select id="s-cat" name="category" defaultValue={current?.category ?? sections?.[0]?.slug ?? ""} required>
+              {(sections ?? []).map((x) => (
+                <option key={x.slug} value={x.slug}>
+                  {x.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="s-level">Level / context</label>
+          <textarea
+            id="s-level"
+            name="level"
+            className="admin-textarea-short"
+            defaultValue={current?.level ?? current?.proficiency_label ?? ""}
+            placeholder="e.g. Fundamentals — navigating Linux systems and the terminal"
+          />
+        </div>
+        <div className="field admin-field-narrow">
+          <label htmlFor="s-order">Display order (lower appears first)</label>
+          <input id="s-order" type="number" name="sort_order" defaultValue={current?.sort_order ?? 0} />
+        </div>
+        <label className="admin-check">
+          <input type="checkbox" name="visible" defaultChecked={current?.visible ?? true} /> Visible on the site
+        </label>
+        <div className="admin-form-actions">
+          <button className="button">{current ? "Save changes" : "Add skill"}</button>
+          <Link className="button" href="/admin/skills">
+            Clear form
+          </Link>
+        </div>
+      </form>
+
+      <h2 className="pixel admin-subtitle">Entries ({skills?.length ?? 0})</h2>
+      <div className="admin-list admin-list-grid">
+        {skills?.map((x) => (
+          <div key={x.id} className="card admin-entry">
+            <strong>{x.name}</strong>
+            <div className="eyebrow admin-entry-meta">
+              {x.category}
+              {x.visible === false ? " · hidden" : ""}
+            </div>
+            {(x.level || x.proficiency_label) && <p className="muted admin-small">{x.level || x.proficiency_label}</p>}
+            <EntryActions editHref={`/admin/skills?edit=${x.id}`} deleteAction={deleteSkill} id={x.id} label={x.name} />
+          </div>
+        ))}
+      </div>
+    </AdminShell>
+  );
+}

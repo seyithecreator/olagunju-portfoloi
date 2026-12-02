@@ -1,7 +1,194 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { saveProject, deleteProject } from "./actions";
+import { requireAdmin } from "@/lib/admin";
+import { slugify } from "@/lib/site";
+import { AdminShell, EntryActions } from "../admin-shell";
+import { deleteProject, saveProject } from "./actions";
 import ProjectVideoUpload from "./project-video-upload";
-async function requireAdmin(){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!data)redirect("/admin");return s;}
-export default async function ProjectsAdmin({searchParams}:{searchParams:Promise<{edit?:string;message?:string}>}){const supabase=await requireAdmin();const sp=await searchParams;const {data:projects}=await supabase.from("projects").select("*").order("created_at",{ascending:false});const current=sp.edit?projects?.find(p=>p.id===sp.edit):null;const {data:sections}=await supabase.from("portfolio_sections").select("title,slug").order("sort_order");const {data:linked}=current?await supabase.from("project_sections").select("section_slug").eq("project_id",current.id):{data:[]};const selectedSlugs=(linked??[]).map(x=>x.section_slug);return <main className="admin-shell"><aside className="admin-nav"><Link href="/admin" className="pixel" style={{fontSize:21}}>← CMS</Link><span className="eyebrow">Projects</span><Link href="/admin/sections">Career paths & sections</Link><Link href="/admin/experience">Experience</Link><Link href="/admin/skills">Skills</Link><Link href="/admin/settings">Settings</Link><Link href="/admin/media">Media</Link><Link href="/">View site ↗</Link></aside><section className="admin-content"><div className="eyebrow">Content / Projects</div><h1 className="pixel" style={{fontSize:42}}>PROJECT MANAGER</h1>{sp.message&&<p className="muted">{sp.message}</p>}<form action={saveProject} style={{border:"1px solid #333",padding:20,maxWidth:850,margin:"24px 0"}}><h2 className="pixel" style={{fontSize:24}}>{current?"Edit project":"Add a project"}</h2><input type="hidden" name="id" value={current?.id??""}/><div className="field"><label>Project title *</label><input name="title" defaultValue={current?.title??""} required/></div><div className="field"><label>URL slug * (example: phishguard)</label><input name="slug" defaultValue={current?.slug??""} required pattern="[a-z0-9-]+"/></div><div className="field"><label>Career paths / sections *</label><p className="muted" style={{fontSize:12}}>Select every area this project belongs to. Add new career paths under Career paths & sections and they will appear here automatically.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>{(sections??[]).map(section=><label key={section.slug} style={{display:"flex",gap:8,alignItems:"center",border:"1px solid #333",padding:10,borderRadius:5}}><input type="checkbox" name="career_sections" value={section.slug} defaultChecked={selectedSlugs.includes(section.slug)||(!current&&section.slug==="cybersecurity")||(!!current&&selectedSlugs.length===0&&current.category===section.slug)}/>{section.title}</label>)}</div></div><div className="field"><label>Short summary *</label><textarea name="summary" defaultValue={current?.summary??""} required/></div><div className="field"><label>Full case study / project notes</label><textarea name="body" defaultValue={current?.body??""}/></div><div className="field"><label>Cover image URL (optional alternative)</label><input name="cover_image_external" type="url" defaultValue="" placeholder="Paste an external image URL only if you are not uploading one"/></div><div className="field"><label>Repository URL (GitHub / source code)</label><input name="repo_url" type="url" defaultValue={current?.repo_url??""} placeholder="https://github.com/…"/></div><div className="field"><label>Project URL (live website / demo)</label><input name="live_url" type="url" defaultValue={current?.live_url??""} placeholder="https://…"/></div><div className="field"><label>Video URL (optional external link)</label><input name="video_url_external" type="url" defaultValue="" placeholder="Paste an external video URL only if you are not uploading one"/></div><ProjectVideoUpload currentImage={current?.cover_image??""} currentVideo={current?.video_url??""} /><div className="field"><label>Tags (comma separated)</label><input name="tags" defaultValue={current?.tags?.join(", ")??""} placeholder="Linux, Python, SIEM"/></div><div className="field"><label>Display order (lower appears first)</label><input name="sort_order" type="number" defaultValue={current?.sort_order??0}/></div><div style={{display:"flex",gap:20,flexWrap:"wrap",margin:"14px 0"}}><label><input name="featured" type="checkbox" defaultChecked={current?.featured??false}/> Featured</label><label><input name="published" type="checkbox" defaultChecked={current?.status==="published"}/> Published</label></div><div style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="button">Save project</button><Link className="button" href="/admin/projects">Clear form</Link></div></form><h2 className="pixel" style={{fontSize:24}}>Existing projects ({projects?.length??0})</h2><div style={{display:"grid",gap:8,marginTop:14}}>{projects?.map(p=><div key={p.id} style={{border:"1px solid #333",padding:14,display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><div><strong>{p.title}</strong><div className="muted" style={{fontSize:12,marginTop:5}}>{p.category} · /projects/{p.slug} · {p.status}</div></div><div style={{display:"flex",gap:8}}><Link className="button" href={`/admin/projects?edit=${p.id}`}>Edit</Link><form action={deleteProject}><input type="hidden" name="id" value={p.id}/><button className="button">Delete</button></form></div></div>)}</div></section></main>}
+
+type Search = Promise<{ edit?: string; error?: string; saved?: string }>;
+
+export default async function ProjectsAdmin({ searchParams }: { searchParams: Search }) {
+  const { supabase, user } = await requireAdmin();
+  const sp = await searchParams;
+  const [{ data: projects }, { data: sections }] = await Promise.all([
+    supabase.from("projects").select("*").order("created_at", { ascending: false }),
+    supabase.from("portfolio_sections").select("title,slug").order("sort_order"),
+  ]);
+  const current = sp.edit ? projects?.find((p) => p.id === sp.edit) : null;
+  const { data: linked } = current
+    ? await supabase.from("project_sections").select("section_slug").eq("project_id", current.id)
+    : { data: [] as { section_slug: string }[] };
+  const selectedSlugs = (linked ?? []).map((x) => x.section_slug);
+
+  const isChecked = (slug: string) => {
+    if (!current) return slug === "cybersecurity";
+    if (selectedSlugs.length) return selectedSlugs.includes(slug);
+    return current.category === slug;
+  };
+
+  return (
+    <AdminShell
+      current="/admin/projects"
+      email={user.email}
+      eyebrow="Content / Projects"
+      title="PROJECT MANAGER"
+      error={sp.error}
+      saved={sp.saved}
+    >
+      <form action={saveProject} className="admin-form" key={current?.id ?? "new"}>
+        <h2 className="pixel admin-subtitle">{current ? "Edit project" : "Add a project"}</h2>
+        <input type="hidden" name="id" value={current?.id ?? ""} />
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="p-title">Project title *</label>
+            <input id="p-title" name="title" defaultValue={current?.title ?? ""} required />
+          </div>
+          <div className="field">
+            <label htmlFor="p-slug">URL slug * (example: phishguard)</label>
+            <input
+              id="p-slug"
+              name="slug"
+              defaultValue={current ? slugify(current.slug) : ""}
+              required
+              pattern="[a-z0-9-]+"
+              title="Lowercase letters, numbers and hyphens only"
+            />
+          </div>
+        </div>
+        <fieldset className="field admin-fieldset">
+          <legend>Career paths / sections *</legend>
+          <p className="muted admin-small">
+            Select every area this project belongs to. The first one ticked is used for the &ldquo;Back to…&rdquo; link.
+          </p>
+          <div className="admin-choice-grid">
+            {(sections ?? []).map((section) => (
+              <label key={section.slug} className="admin-choice">
+                <input
+                  type="checkbox"
+                  name="career_sections"
+                  value={section.slug}
+                  defaultChecked={isChecked(section.slug)}
+                />
+                {section.title}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="field">
+          <label htmlFor="p-summary">Short summary *</label>
+          <textarea
+            id="p-summary"
+            name="summary"
+            className="admin-textarea-short"
+            defaultValue={current?.summary ?? ""}
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="p-body">Full case study / project notes (Markdown supported)</label>
+          <textarea
+            id="p-body"
+            name="body"
+            className="admin-textarea-tall"
+            defaultValue={current?.body ?? ""}
+            placeholder={
+              "## Problem\nWhat needed solving…\n\n## Approach\n- Step one\n- Step two\n\n```bash\ncode samples work too\n```"
+            }
+          />
+        </div>
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="p-repo">Repository URL (GitHub / source code)</label>
+            <input
+              id="p-repo"
+              name="repo_url"
+              type="url"
+              defaultValue={current?.repo_url ?? ""}
+              placeholder="https://github.com/…"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="p-live">Project URL (live website / demo)</label>
+            <input
+              id="p-live"
+              name="live_url"
+              type="url"
+              defaultValue={current?.live_url ?? ""}
+              placeholder="https://…"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="p-cover-ext">Cover image URL (optional alternative)</label>
+            <input
+              id="p-cover-ext"
+              name="cover_image_external"
+              type="url"
+              defaultValue=""
+              placeholder="Only if you are not uploading one"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="p-video-ext">Video URL (optional external link)</label>
+            <input
+              id="p-video-ext"
+              name="video_url_external"
+              type="url"
+              defaultValue=""
+              placeholder="Only if you are not uploading one"
+            />
+          </div>
+        </div>
+        <ProjectVideoUpload currentImage={current?.cover_image ?? ""} currentVideo={current?.video_url ?? ""} />
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="p-tags">Tags (comma separated)</label>
+            <input
+              id="p-tags"
+              name="tags"
+              defaultValue={current?.tags?.join(", ") ?? ""}
+              placeholder="Linux, Python, SIEM"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="p-order">Display order (lower appears first)</label>
+            <input id="p-order" name="sort_order" type="number" defaultValue={current?.sort_order ?? 0} />
+          </div>
+        </div>
+        <div className="admin-check-row">
+          <label className="admin-check">
+            <input name="featured" type="checkbox" defaultChecked={current?.featured ?? false} /> Featured
+          </label>
+          <label className="admin-check">
+            <input name="published" type="checkbox" defaultChecked={current?.status === "published"} /> Published
+          </label>
+        </div>
+        <div className="admin-form-actions">
+          <button className="button">Save project</button>
+          <Link className="button" href="/admin/projects">
+            Clear form
+          </Link>
+        </div>
+      </form>
+
+      <h2 className="pixel admin-subtitle">Existing projects ({projects?.length ?? 0})</h2>
+      <div className="admin-list">
+        {projects?.map((p) => (
+          <div key={p.id} className="card admin-entry admin-entry-row">
+            <div>
+              <strong>{p.title}</strong>
+              <div className="muted admin-small">
+                {p.category} · /projects/{slugify(p.slug)} · {p.status}
+              </div>
+            </div>
+            <EntryActions
+              editHref={`/admin/projects?edit=${p.id}`}
+              deleteAction={deleteProject}
+              id={p.id}
+              label={p.title}
+            />
+          </div>
+        ))}
+      </div>
+    </AdminShell>
+  );
+}

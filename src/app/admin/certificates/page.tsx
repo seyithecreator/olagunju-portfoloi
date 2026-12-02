@@ -1,2 +1,92 @@
-import Link from "next/link";import {redirect} from "next/navigation";import {createClient} from "@/lib/supabase/server";import {saveCertificate,deleteCertificate} from "./actions";
-export default async function CertificatesPage({searchParams}:{searchParams:Promise<{edit?:string;error?:string;saved?:string}>}){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/admin/login");const {data:admin}=await s.from("admin_users").select("user_id").eq("user_id",user.id).maybeSingle();if(!admin)redirect("/admin");const sp=await searchParams;const {data:items}=await s.from("certificates").select("*").order("issue_date",{ascending:false});const current=sp.edit?items?.find(x=>x.id===sp.edit):null;return <main className="admin-shell"><aside className="admin-nav"><Link href="/admin" className="pixel">← CMS</Link><Link href="/admin/sections">Career paths & sections</Link><Link href="/admin/projects">Projects</Link><Link href="/admin/experience">Experience</Link><Link href="/admin/skills">Skills</Link><Link href="/admin/media">Media</Link><Link href="/admin/settings">Settings</Link></aside><section className="admin-content"><div className="eyebrow">Content / Certificates</div><h1 className="pixel" style={{fontSize:42}}>CERTIFICATES</h1>{sp.error&&<p role="alert" style={{border:"1px solid #a33",padding:12,marginTop:16,color:"#ffb3b3"}}>Save failed: {sp.error}</p>}{sp.saved==="1"&&<p role="status" style={{border:"1px solid #39875b",padding:12,marginTop:16,color:"#b9f4c9"}}>Changes saved successfully.</p>}<form action={saveCertificate} style={{border:"1px solid #333",padding:20,maxWidth:800,margin:"24px 0"}}><h2 className="pixel" style={{fontSize:24}}>{current?"Edit certificate":"Add certificate"}</h2><input type="hidden" name="id" value={current?.id??""}/><div className="field"><label>Certificate name *</label><input name="name" defaultValue={current?.name??""} required/></div><div className="field"><label>Issuing organization *</label><input name="issuer" defaultValue={current?.issuer??""} required/></div><div className="field"><label>Issue date</label><input type="date" name="issue_date" defaultValue={current?.issue_date??""}/></div><div className="field"><label>Expiry date</label><input type="date" name="expiry_date" defaultValue={current?.expiry_date??""}/></div><div className="field"><label>Credential ID</label><input name="credential_id" defaultValue={current?.credential_id??""}/></div><div className="field"><label>Credential URL</label><input type="url" name="credential_url" defaultValue={current?.credential_url??""}/></div><div className="field"><label>Description</label><textarea name="description" defaultValue={current?.description??""}/></div><label><input type="checkbox" name="visible" defaultChecked={current?.visible??true}/> Visible</label><p style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="button">{current?"Save changes":"Add certificate"}</button><Link className="button" href="/admin/certificates">Clear form</Link></p></form><h2 className="pixel" style={{fontSize:24}}>Entries ({items?.length??0})</h2><div style={{display:"grid",gap:8,marginTop:14}}>{items?.map(x=><div key={x.id} className="card"><strong>{x.name}</strong><p className="muted">{x.issuer} · {x.issue_date||"Date not set"}</p>{x.description&&<p>{x.description}</p>}<div style={{display:"flex",gap:8}}><Link className="button" href={"/admin/certificates?edit="+x.id}>Edit</Link><form action={deleteCertificate}><input type="hidden" name="id" value={x.id}/><button className="button">Delete</button></form></div></div>)}</div></section></main>}
+import Link from "next/link";
+import { requireAdmin } from "@/lib/admin";
+import { displayDate } from "@/lib/site";
+import { AdminShell, EntryActions } from "../admin-shell";
+import { deleteCertificate, saveCertificate } from "./actions";
+
+type Search = Promise<{ edit?: string; error?: string; saved?: string }>;
+
+export default async function CertificatesPage({ searchParams }: { searchParams: Search }) {
+  const { supabase, user } = await requireAdmin();
+  const sp = await searchParams;
+  const { data: items } = await supabase.from("certificates").select("*").order("issue_date", { ascending: false });
+  const current = sp.edit ? items?.find((x) => x.id === sp.edit) : null;
+
+  return (
+    <AdminShell
+      current="/admin/certificates"
+      email={user.email}
+      eyebrow="Content / Certificates"
+      title="CERTIFICATES"
+      error={sp.error}
+      saved={sp.saved}
+    >
+      <form action={saveCertificate} className="admin-form" key={current?.id ?? "new"}>
+        <h2 className="pixel admin-subtitle">{current ? "Edit certificate" : "Add certificate"}</h2>
+        <input type="hidden" name="id" value={current?.id ?? ""} />
+        <div className="admin-form-grid">
+          <div className="field">
+            <label htmlFor="c-name">Certificate name *</label>
+            <input id="c-name" name="name" defaultValue={current?.name ?? ""} required />
+          </div>
+          <div className="field">
+            <label htmlFor="c-issuer">Issuing organisation *</label>
+            <input id="c-issuer" name="issuer" defaultValue={current?.issuer ?? ""} required />
+          </div>
+          <div className="field">
+            <label htmlFor="c-issue">Issue date</label>
+            <input id="c-issue" type="date" name="issue_date" defaultValue={current?.issue_date ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="c-expiry">Expiry date</label>
+            <input id="c-expiry" type="date" name="expiry_date" defaultValue={current?.expiry_date ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="c-credid">Credential ID</label>
+            <input id="c-credid" name="credential_id" defaultValue={current?.credential_id ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="c-url">Credential URL</label>
+            <input id="c-url" type="url" name="credential_url" defaultValue={current?.credential_url ?? ""} />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="c-desc">Description</label>
+          <textarea id="c-desc" name="description" defaultValue={current?.description ?? ""} />
+        </div>
+        <div className="field admin-field-narrow">
+          <label htmlFor="c-order">Display order (lower appears first)</label>
+          <input id="c-order" type="number" name="sort_order" defaultValue={current?.sort_order ?? 0} />
+        </div>
+        <label className="admin-check">
+          <input type="checkbox" name="visible" defaultChecked={current?.visible ?? true} /> Visible on the site
+        </label>
+        <div className="admin-form-actions">
+          <button className="button">{current ? "Save changes" : "Add certificate"}</button>
+          <Link className="button" href="/admin/certificates">
+            Clear form
+          </Link>
+        </div>
+      </form>
+
+      <h2 className="pixel admin-subtitle">Entries ({items?.length ?? 0})</h2>
+      <div className="admin-list">
+        {items?.map((x) => (
+          <div key={x.id} className="card admin-entry">
+            <strong>{x.name}</strong>
+            <p className="muted admin-small">
+              {x.issuer} · {displayDate(x.issue_date) || "Date not set"} · {x.visible ? "Visible" : "Hidden"}
+            </p>
+            {x.description && <p className="admin-small">{x.description}</p>}
+            <EntryActions
+              editHref={`/admin/certificates?edit=${x.id}`}
+              deleteAction={deleteCertificate}
+              id={x.id}
+              label={x.name}
+            />
+          </div>
+        ))}
+      </div>
+    </AdminShell>
+  );
+}

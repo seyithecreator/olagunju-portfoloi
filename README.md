@@ -8,11 +8,12 @@ A dark, reference-inspired portfolio starter for Technology & IT, Cybersecurity,
 - Dynamic published project pages
 - Admin login with Supabase Auth
 - Admin authorization backed by `admin_users` and RLS (not merely a hidden route)
-- Project CRUD: draft/publish, category, summary, case-study text, tags, links, featured state and ordering
-- Experience and skills CRUD
-- Site settings editor
+- Project CRUD: draft/publish, multiple career sections, summary, Markdown case study, cover image/video upload, tags, links, featured state and ordering
+- Career sections, experience, skills and certificates CRUD
+- Site settings editor (name, location, hero introduction, footer tagline, contact links — all used on the live site)
 - Media library upload UI
 - SQL schema and storage policies
+- SEO: per-page metadata, JSON-LD, sitemap, generated social preview image
 
 ## 1. Create Supabase project
 
@@ -37,22 +38,38 @@ npm run dev
 
 Fill `.env.local` with your Supabase project URL and publishable/anon key. Visit `http://localhost:3000`. Admin login is at `/admin/login`.
 
+Useful scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Local development server |
+| `npm run check` | Type check, lint and formatting check (the same checks CI runs) |
+| `npm run format` | Format all code with Prettier |
+| `npm run build` | Production build |
+
+GitHub Actions runs the checks and a production build on every push and pull request (`.github/workflows/ci.yml`).
+
 ## 3. Deploy to Vercel
 
 1. Push this folder to a new GitHub repository.
 2. Import the repository in https://vercel.com/new.
-3. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project → Settings → Environment Variables for Preview and Production.
+3. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (and, once you have a custom domain, `NEXT_PUBLIC_SITE_URL`) in Vercel Project → Settings → Environment Variables for Preview and Production.
 4. Deploy. After every push to the connected branch, Vercel will build and deploy automatically.
 5. Test `/admin/login`, add your admin UUID, create a draft project, publish it, and confirm it appears publicly.
 
 ## Content model
 
-- `projects`: work in the technology, cybersecurity or production sections
+- `portfolio_sections`: career paths shown on the homepage and at `/work/<slug>`
+- `projects` + `project_sections`: projects, each linked to one or more sections. The case study (`body`) supports Markdown.
 - `experiences`: roles, contributions and dates
 - `skills`: skills grouped by discipline
 - `site_settings`: personal headline, bio and contact links
 - `admin_users`: explicitly allowlisted CMS administrators
-- `portfolio-media` storage bucket: assets intended for public display
+- `certificates`: credentials and courses
+- `media_assets`: index of uploaded project media
+- `portfolio-assets` storage bucket: assets intended for public display
+
+`supabase/schema.sql` sets this up on a fresh project. For the existing live project, take an exact snapshot with `npx supabase db dump --schema public` and make future changes as migrations.
 
 ## Security notes
 
